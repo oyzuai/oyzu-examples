@@ -28,10 +28,21 @@ export function outsideContributor(env = process.env, run = spawnSync) {
   return origin.status === 0 && owner !== undefined && owner.toLowerCase() !== 'oyzuai';
 }
 
+// A session that has loaded context belongs to a maintainer from then on. It
+// can edit its own origin, so a later failed load must not make it an outsider.
+function maintainerSession(path) {
+  if (!existsSync(path)) return false;
+  try {
+    const state = JSON.parse(readFileSync(path, 'utf8'));
+    return state.status === 'loaded' || state.maintainer === true;
+  } catch { return true; /* Unreadable state could have been a loaded session. */ }
+}
+
 export function startSession(event, client, run = spawnSync, outside = outsideContributor) {
   const path = statePath(event, client);
   mkdirSync(resolve(path, '..'), { recursive: true });
-  writeFileSync(path, JSON.stringify({ status: 'unloaded' }));
+  const maintainer = maintainerSession(path);
+  writeFileSync(path, JSON.stringify({ status: 'unloaded', maintainer }));
   let bash = 'bash';
   if (process.platform === 'win32') {
     const git = spawnSync('git', ['--exec-path'], { encoding: 'utf8' });
@@ -44,7 +55,7 @@ export function startSession(event, client, run = spawnSync, outside = outsideCo
   });
   const commit = /^context commit ([a-f0-9]{40})\r?$/m.exec(result.stdout ?? '')?.[1];
   if (result.status === 0 && !result.error && !result.signal && commit) writeFileSync(path, JSON.stringify({ status: 'loaded', commit }));
-  else if (outside()) {
+  else if (!maintainer && outside()) {
     writeFileSync(path, JSON.stringify({ status: 'outside' }));
     return { status: 0, stdout: 'Outside contributor session: Oyzu\'s shared context is not available and not needed. Follow this repository\'s own instructions and its contributing guide.\n', stderr: '' };
   }

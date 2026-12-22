@@ -70,7 +70,33 @@ test('only positive evidence makes a session an outside contributor', () => {
   assert.equal(outsideContributor({ OYZU_OUTSIDE_CONTRIBUTOR: '0' }, origin('https://github.com/oyzuai/x')), false);
 });
 
+test('a session that has loaded context never becomes an outside contributor', () => {
+  const failed = () => ({ status: 1, stdout: 'ERROR: context load FAILED', stderr: 'ERROR' });
+  const succeeded = () => ({ status: 0, stdout: `context commit ${sha}\n`, stderr: '' });
+  const session = { ...event, session_id: 'resumed' };
+  const push = () => call('git push origin main', { session_id: 'resumed' });
+  assert.equal(startSession(session, 'claude', succeeded, () => true).status, 0);
+  assert.ok(push());
+  for (const restart of ['first', 'second']) {
+    assert.equal(startSession(session, 'claude', failed, () => true).status, 2, restart);
+    assert.match(push(), /context.*unloaded/i, restart);
+  }
+  assert.equal(startSession(session, 'claude', succeeded, () => true).status, 0);
+  assert.equal(startSession(session, 'claude', failed, () => true).status, 2);
+  assert.ok(push());
+  // Damaged state may have been a loaded session, so it stays blocked too.
+  writeFileSync(statePath(session, 'claude'), '{');
+  for (const restart of ['first', 'second']) assert.equal(startSession(session, 'claude', failed, () => true).status, 2, restart);
+  // A session that never loaded context can still be identified on a restart.
+  const late = { ...event, session_id: 'late' };
+  assert.equal(startSession(late, 'claude', failed, () => false).status, 2);
+  assert.equal(startSession(late, 'claude', failed, () => true).status, 0);
+  assert.equal(call('node build.mjs', { session_id: 'late' }), null);
+});
+
 test('an outside contributor works without context; a maintainer with the same failure does not', () => {
+  const event = { session_id: 'contributor', cwd: root, tool_name: 'Bash' };
+  const call = (command, extra = {}) => guard({ ...event, tool_input: { command }, ...extra }, 'claude');
   const failed = () => ({ status: 1, stdout: 'ERROR: context load FAILED', stderr: 'ERROR' });
   const outside = startSession(event, 'claude', failed, () => true);
   assert.equal(outside.status, 0);

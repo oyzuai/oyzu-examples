@@ -22,7 +22,8 @@ configuration, or runner outside that root fails closed. The runner never walks
 up from the tool cwd to search for executable code.
 
 State is stored per client/session in the OS state directory, outside the repo.
-Failed context loading invalidates prior success. Until context loads, mutations
+Failed context loading invalidates prior success, and a session that has loaded
+context once never becomes an outside contributor session. Until context loads, mutations
 are denied and only narrow shell reads are allowed. Repair access outside the
 unloaded tool session, then retry the trusted SessionStart hook. Runner failures
 and timeouts deny with exit 2.
