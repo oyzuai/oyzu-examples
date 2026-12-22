@@ -13,7 +13,7 @@
   "productSupport": "implemented-partial",
   "maturity": "executable",
   "prerequisites": [
-    "Run `oyzu pin` to lock the oyzu:dotnet tool (SDK 10.0.401 by default), then `oyzu build --isolated`, which restores the SDK into the container and needs Docker (or crun on Linux). No separately provisioned executor is needed. macOS is unsupported. Do not treat a dotnet already present on the host as equivalent qualification."
+    "Oyzu's .NET builder is experimental. Run `oyzu pin` to lock the oyzu:dotnet tool, then `oyzu build --isolated`: isolated Linux amd64 builds restore the locked .NET SDK 10.0.401 as an Oyzu tool into the container and need Docker (or crun); no separately provisioned executor is needed. Native host builds on Linux and Windows x64 use the SDK that oyzu install provisions. macOS is unsupported. Do not treat a dotnet already present on the host as equivalent qualification."
   ],
   "verification": [
     "verification/records/dotnet-library-windows.json",

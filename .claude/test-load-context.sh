@@ -15,7 +15,7 @@ git config --global user.email 'fixture@example.invalid'
 git config --global commit.gpgsign false
 git config --global init.defaultBranch main
 mkdir -p "$scratch/remotes" "$scratch/nonrepo" "$scratch/workspace"
-for name in context agent-workflows; do
+for name in context; do
   git init --quiet --bare "$scratch/remotes/$name.git"
   git init --quiet "$scratch/seed-$name"
   printf '%s\n' "$name fixture" > "$scratch/seed-$name/README.md"
@@ -27,6 +27,8 @@ for name in context agent-workflows; do
     printf '%s\n' 'fixture profile' > "$scratch/seed-$name/accounts/maintainer-profile.md"
     printf '%s\n' 'fixture claude' > "$scratch/seed-$name/providers/claude-code.md"
     printf '%s\n' 'fixture codex' > "$scratch/seed-$name/providers/codex.md"
+    mkdir -p "$scratch/seed-$name/skills/shared-skill"
+    printf '%s\n' 'fixture skill' > "$scratch/seed-$name/skills/shared-skill/SKILL.md"
   fi
   git -C "$scratch/seed-$name" add .
   git -C "$scratch/seed-$name" commit --quiet -m fixture
@@ -75,6 +77,11 @@ expected="$(git -C "$scratch/seed-context" rev-parse HEAD)"
 run_hook
 assert_success
 printf 'PASS: clone prints constitution, INDEX and exact SHA (%s)\n' "$mode"
+if [ "$mode" = repository ]; then
+  grep -Fxq 'fixture skill' "$CLAUDE_PROJECT_DIR/.claude/skills/shared-skill/SKILL.md" || fail 'context skill not linked'
+  [ ! -e "$scratch/workspace/agent-workflows" ] || fail 'the retired agent-workflows checkout must not be cloned'
+  printf 'PASS: skills link from context alone\n'
+fi
 if [ "$mode" = repository ]; then
   # Run the real hook bytes from the disposable project root, so the trusted
   # loader cannot refresh or mutate the source checkout's sibling Context.

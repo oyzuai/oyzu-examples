@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'nod
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { guard, statePath, startSession } from './context-guard.mjs';
+import { guard, outsideContributor, statePath, startSession } from './context-guard.mjs';
 
 const sha = 'a'.repeat(40);
 const root = mkdtempSync(join(tmpdir(), 'context-guard-'));
@@ -56,6 +56,60 @@ test('startup writes unloaded before loading, records only successful commit, an
   assert.equal(startSession(event, 'claude', run(1, 'ERROR: context load FAILED')).status, 2);
   assert.ok(call('node build.mjs'));
   assert.equal(startSession(event, 'claude', run(0, '')).status, 2);
+});
+
+test('only positive evidence makes a session an outside contributor', () => {
+  const origin = (url, status = 0) => () => ({ status, stdout: `${url}\n` });
+  for (const url of ['https://github.com/someone/oyzu-examples.git', 'https://github.com/someone/oyzu-examples', 'git@github.com:someone/oyzu-examples.git', 'ssh://git@github.com/someone/oyzu-examples.git', 'https://token@github.com/someone/oyzu-examples'])
+    assert.equal(outsideContributor({}, origin(url)), true, url);
+  for (const url of ['https://github.com/oyzuai/oyzu-examples.git', 'https://github.com/OyzuAI/oyzu-examples', 'git@github.com:oyzuai/oyzu-examples.git', 'http://proxy@127.0.0.1:4000/git/oyzuai/oyzu-examples', 'https://github.com.evil.test/someone/x', '/srv/git/oyzu-examples', ''])
+    assert.equal(outsideContributor({}, origin(url)), false, url);
+  assert.equal(outsideContributor({}, origin('https://github.com/someone/x', 1)), false);
+  assert.equal(outsideContributor({}, () => ({ status: null, error: new Error('no git') })), false);
+  assert.equal(outsideContributor({ OYZU_OUTSIDE_CONTRIBUTOR: '1' }, origin('https://github.com/oyzuai/x')), true);
+  assert.equal(outsideContributor({ OYZU_OUTSIDE_CONTRIBUTOR: '0' }, origin('https://github.com/oyzuai/x')), false);
+});
+
+test('a session that has loaded context never becomes an outside contributor', () => {
+  const failed = () => ({ status: 1, stdout: 'ERROR: context load FAILED', stderr: 'ERROR' });
+  const succeeded = () => ({ status: 0, stdout: `context commit ${sha}\n`, stderr: '' });
+  const session = { ...event, session_id: 'resumed' };
+  const push = () => call('git push origin main', { session_id: 'resumed' });
+  assert.equal(startSession(session, 'claude', succeeded, () => true).status, 0);
+  assert.ok(push());
+  for (const restart of ['first', 'second']) {
+    assert.equal(startSession(session, 'claude', failed, () => true).status, 2, restart);
+    assert.match(push(), /context.*unloaded/i, restart);
+  }
+  assert.equal(startSession(session, 'claude', succeeded, () => true).status, 0);
+  assert.equal(startSession(session, 'claude', failed, () => true).status, 2);
+  assert.ok(push());
+  // Damaged state may have been a loaded session, so it stays blocked too.
+  writeFileSync(statePath(session, 'claude'), '{');
+  for (const restart of ['first', 'second']) assert.equal(startSession(session, 'claude', failed, () => true).status, 2, restart);
+  // A session that never loaded context can still be identified on a restart.
+  const late = { ...event, session_id: 'late' };
+  assert.equal(startSession(late, 'claude', failed, () => false).status, 2);
+  assert.equal(startSession(late, 'claude', failed, () => true).status, 0);
+  assert.equal(call('node build.mjs', { session_id: 'late' }), null);
+});
+
+test('an outside contributor works without context; a maintainer with the same failure does not', () => {
+  const event = { session_id: 'contributor', cwd: root, tool_name: 'Bash' };
+  const call = (command, extra = {}) => guard({ ...event, tool_input: { command }, ...extra }, 'claude');
+  const failed = () => ({ status: 1, stdout: 'ERROR: context load FAILED', stderr: 'ERROR' });
+  const outside = startSession(event, 'claude', failed, () => true);
+  assert.equal(outside.status, 0);
+  assert.match(outside.stdout, /^Outside contributor session/);
+  assert.doesNotMatch(outside.stdout + outside.stderr, /ERROR/);
+  for (const command of ['node build.mjs', 'git push origin main', 'gh pr create --title x']) assert.equal(call(command), null, command);
+  assert.equal(call('', { tool_name: 'Edit', tool_input: { file_path: 'x' } }), null);
+  assert.ok(call('node build.mjs', { session_id: 'two' }));
+  assert.equal(startSession(event, 'claude', failed, () => false).status, 2);
+  assert.ok(call('node build.mjs'));
+  // Someone who can load context keeps every guard, fork or not.
+  assert.equal(startSession(event, 'claude', () => ({ status: 0, stdout: `context commit ${sha}\n`, stderr: '' }), () => true).status, 0);
+  assert.ok(call('git push origin main'));
 });
 
 test('real PreToolUse entry exits 2 with denial text', () => {

@@ -69,27 +69,22 @@ load_context() {
   printf '%s\n\n%s\n\n%s\n\n%s\n\n%s\n\ncontext commit %s\nContext root: %s\n' "$constitution" "$index" "$agreements" "$profile" "$adapter" "$commit" "$context_dir"
 }
 
-# Refresh the generic skill source separately: a context failure must not hide it.
+# Link shared skills from context, then this repository's own. A context failure
+# must not hide the repository's skills.
 load_skills() {
-  workflows_dir="$(dirname -- "$project_dir")/agent-workflows"
-  if [ "$project_dir" = "$workflows_dir" ]; then
-    : # This repository is already the source checkout.
-  elif [ -e "$workflows_dir" ]; then
-    git -C "$workflows_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 1
-    [ -z "$(git -C "$workflows_dir" rev-parse --show-prefix)" ] || return 1
-    [ "$(git -C "$workflows_dir" symbolic-ref --short HEAD)" = main ] || return 1
-    case "$(git -C "$workflows_dir" config --get remote.origin.url 2>/dev/null)" in
-      https://github.com/oyzuai/agent-workflows|https://github.com/oyzuai/agent-workflows.git|git@github.com:oyzuai/agent-workflows.git) ;;
-      *) return 1 ;;
-    esac
-    git -C "$workflows_dir" pull --ff-only origin main >/dev/null 2>&1 || return 1
-  else
-    git clone --quiet --branch main https://github.com/oyzuai/agent-workflows.git "$workflows_dir" >/dev/null 2>&1 || return 1
-  fi
   mkdir -p "$project_dir/.claude/skills" || return 1
-  # Context may also carry skills; generic procedures are owned by agent-workflows.
-  for source_root in "$workflows_dir/skills" "$context_dir/skills" "$project_dir/.agents/skills"; do
+  # Earlier loaders linked skills from the retired oyzuai/agent-workflows checkout.
+  retired_skills="$(dirname -- "$project_dir")/agent-workflows/skills"
+  for destination in "$project_dir/.claude/skills"/*; do
+    [ -L "$destination" ] || continue
+    case "$(readlink -- "$destination")" in
+      "$retired_skills"/*) rm -- "$destination" || return 1 ;;
+    esac
+  done
+  for source_root in "$context_dir/skills" "$project_dir/.agents/skills"; do
     [ -d "$source_root" ] || continue
+    # Never link skills from a context checkout that failed its checks.
+    if [ "$source_root" = "$context_dir/skills" ] && [ "$context_status" != 0 ]; then continue; fi
     for source in "$source_root"/*; do
       [ -f "$source/SKILL.md" ] || continue
       destination="$project_dir/.claude/skills/$(basename -- "$source")"
@@ -104,14 +99,17 @@ load_skills() {
       ln -s -- "$source" "$destination" || return 1
     done
   done
-  for checkout in "$context_dir" "$workflows_dir"; do
-    timestamp="$(git -C "$checkout" log -1 --format=%ct 2>/dev/null)" || continue
-    case "$timestamp" in ''|*[!0-9]*) continue ;; esac
-    if [ "$(( $(date +%s) - timestamp ))" -gt 86400 ]; then
-      printf 'warning: %s latest commit is more than a day old; verify freshness.\n' "$checkout" >&2
-    fi
-  done
-  printf 'skills source commit %s\n' "$(git -C "$workflows_dir" rev-parse HEAD)"
+  [ "$context_status" = 0 ] || return 1
+  timestamp="$(git -C "$context_dir" log -1 --format=%ct 2>/dev/null)" || timestamp=''
+  case "$timestamp" in
+    ''|*[!0-9]*) ;;
+    *)
+      if [ "$(( $(date +%s) - timestamp ))" -gt 86400 ]; then
+        printf 'warning: %s latest commit is more than a day old; verify freshness.\n' "$context_dir" >&2
+      fi
+      ;;
+  esac
+  printf 'skills source commit %s\n' "$commit"
 }
 
 context_status=0

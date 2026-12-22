@@ -16,10 +16,33 @@ export function statePath(event, client) {
   return join(root, 'oyzu', 'context', 'sessions', key + '.json');
 }
 
-export function startSession(event, client, run = spawnSync) {
+// Someone outside Oyzu cannot read the shared context, so they may work without
+// it. Only positive evidence counts: a fork as origin, or the variable they set
+// before starting their client. Anything unclear is treated as a maintainer's
+// session, which stays blocked until context loads.
+export function outsideContributor(env = process.env, run = spawnSync) {
+  if (env.OYZU_OUTSIDE_CONTRIBUTOR === '1') return true;
+  const root = resolve(import.meta.dirname, '../..');
+  const origin = run('git', ['-C', root, 'config', '--get', 'remote.origin.url'], { encoding: 'utf8', timeout: 2_000 });
+  const owner = /^(?:https:\/\/(?:[^@/\s]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([^/\s]+)\/[^/\s]+$/i.exec(origin.stdout?.trim() ?? '')?.[1];
+  return origin.status === 0 && owner !== undefined && owner.toLowerCase() !== 'oyzuai';
+}
+
+// A session that has loaded context belongs to a maintainer from then on. It
+// can edit its own origin, so a later failed load must not make it an outsider.
+function maintainerSession(path) {
+  if (!existsSync(path)) return false;
+  try {
+    const state = JSON.parse(readFileSync(path, 'utf8'));
+    return state.status === 'loaded' || state.maintainer === true;
+  } catch { return true; /* Unreadable state could have been a loaded session. */ }
+}
+
+export function startSession(event, client, run = spawnSync, outside = outsideContributor) {
   const path = statePath(event, client);
   mkdirSync(resolve(path, '..'), { recursive: true });
-  writeFileSync(path, JSON.stringify({ status: 'unloaded' }));
+  const maintainer = maintainerSession(path);
+  writeFileSync(path, JSON.stringify({ status: 'unloaded', maintainer }));
   let bash = 'bash';
   if (process.platform === 'win32') {
     const git = spawnSync('git', ['--exec-path'], { encoding: 'utf8' });
@@ -32,6 +55,10 @@ export function startSession(event, client, run = spawnSync) {
   });
   const commit = /^context commit ([a-f0-9]{40})\r?$/m.exec(result.stdout ?? '')?.[1];
   if (result.status === 0 && !result.error && !result.signal && commit) writeFileSync(path, JSON.stringify({ status: 'loaded', commit }));
+  else if (!maintainer && outside()) {
+    writeFileSync(path, JSON.stringify({ status: 'outside' }));
+    return { status: 0, stdout: 'Outside contributor session: Oyzu\'s shared context is not available and not needed. Follow this repository\'s own instructions and its contributing guide.\n', stderr: '' };
+  }
   return { status: result.status === 0 && !result.error && !result.signal && commit ? 0 : 2, stdout: result.stdout ?? '', stderr: `${result.stderr ?? ''}${result.error?.message ?? ''}` };
 }
 
@@ -141,6 +168,10 @@ function publication(command, cwd) {
 }
 
 export function guard(event, client) {
+  let state = {};
+  try { state = JSON.parse(readFileSync(statePath(event, client), 'utf8')) ?? {}; } catch { /* Missing or malformed state denies mutations. */ }
+  // Outside contributors publish to their own fork under their own access.
+  if (state.status === 'outside') return null;
   const input = event.tool_input?.command ?? event.tool_input?.cmd ?? '';
   if (typeof input !== 'string' && (!Array.isArray(input) || !input.every(word => typeof word === 'string'))) return 'Invalid shell command input; denied.';
   const command = Array.isArray(input) ? input.map(word => /^[A-Za-z0-9_./:=@+-]+$/.test(word) ? word : JSON.stringify(word)).join(' ') : input;
@@ -149,14 +180,10 @@ export function guard(event, client) {
   const github = tool.startsWith('mcp__') && cut > 4 && /github/i.test(tool.slice(0, cut)) ? [tool, tool.slice(cut + 2)] : null;
   if (tool === 'NotebookEdit' || (github && !/^(?:get|list|search)_[a-zA-Z0-9_]+$/.test(github[1])))
     return 'Notebook and GitHub publication tools are denied; use the guarded command path.';
-  let loaded = false;
-  try {
-    const state = JSON.parse(readFileSync(statePath(event, client), 'utf8'));
-    loaded = state.status === 'loaded' && /^[a-f0-9]{40}$/.test(state.commit);
-  } catch { /* Missing or malformed state denies mutations. */ }
+  const loaded = state.status === 'loaded' && /^[a-f0-9]{40}$/.test(state.commit);
   if (!loaded) {
     if (!['Bash', 'exec_command', 'shell', 'shell_command'].includes(event.tool_name) || !readOnly(command))
-      return 'Shared context is unloaded for this session. Read AGENTS.md, repair context access, then retry the SessionStart hook.';
+      return 'Shared context is unloaded for this session. Read AGENTS.md, repair context access, then retry the SessionStart hook. Outside contributor? Work from a fork, or set OYZU_OUTSIDE_CONTRIBUTOR=1 before starting your client.';
   }
   return publication(command, event.cwd);
 }
