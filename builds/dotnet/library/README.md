@@ -14,14 +14,17 @@ verification subject before relying on a host, executor or target.
 Copy the complete `project/` to a directory outside this collection. Run there:
 
 ```sh
+oyzu pin
 oyzu build --plan
 oyzu build --isolated
 oyzu inspect dist
 ```
 
-The plan is not execution evidence. Initial tool/dependency acquisition needs
-network access; offline replay requires the corresponding cache and provisioned
-executor. Correct missing prerequisites before retrying. No platform account or
+`oyzu pin` locks the `oyzu:dotnet` tool, including the SDK, so the isolated
+build restores it into the container. The isolated build needs Docker (or crun
+on Linux); nothing else has to be provisioned. The plan is not execution
+evidence. Initial tool/dependency acquisition needs network access; offline
+replay requires the corresponding cache and the locked tools. Correct missing prerequisites before retrying. No platform account or
 secret belongs in committed configuration.
 
 ## Native configuration
@@ -34,8 +37,8 @@ The SDK project owns framework and package identity. This sample targets net10.0
 
 Use a separate console project targeting net10.0, add the delivered NuGet package from a directory-only NuGet source, and call Greeting.Hello(). Expect Hello from .NET. A restore from a public package feed would not verify this artifact.
 
-The tested executor uses the pinned SDK 10.0.401 definition matching this
-builder's current SDK contract, rather than assuming a newer SDK is equivalent.
+The tested build uses the locked SDK 10.0.401 matching this builder's current
+SDK contract, rather than assuming a newer SDK is equivalent.
 Its immutable identity is recorded with the independent package consumer. Earlier
 missing-image failures remain historical evidence.
 
