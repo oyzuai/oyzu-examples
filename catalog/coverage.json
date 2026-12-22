@@ -253,7 +253,7 @@
       "productSupport": "implemented-partial",
       "maturity": "planned",
       "role": "workflow",
-      "currentGap": "The current .NET product proof is Linux captured and needs its explicitly provisioned SDK image; broad host support is unproved.",
+      "currentGap": "The .NET SDK is a locked oyzu tool restored into isolated builds (no separately provisioned image); a locked multi-project solution with project references is not yet qualified, and broad host support is unproved.",
       "nextProof": "Build a solution with locked restore and project references under SDK 10.0.401, consume its NuGet package and record exact SDK/host facts."
     },
     {

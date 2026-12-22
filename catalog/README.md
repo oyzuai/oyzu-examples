@@ -131,7 +131,7 @@ Next proof: Run a real Ant test suite, inspect native reports, then introduce a 
 
 **Build a locked .NET solution**. Product support: implemented-partial; recipe readiness: planned.
 
-The current .NET product proof is Linux captured and needs its explicitly provisioned SDK image; broad host support is unproved.
+The .NET SDK is a locked oyzu tool restored into isolated builds (no separately provisioned image); a locked multi-project solution with project references is not yet qualified, and broad host support is unproved.
 
 Next proof: Build a solution with locked restore and project references under SDK 10.0.401, consume its NuGet package and record exact SDK/host facts.
 
