@@ -1,22 +1,13 @@
 <!-- oyzu-context:start -->
-FIRST, before project work/planning/delegation/edits, MUST open reviewed
-`oyzuai/context` snapshot: `CONSTITUTION.md`, `INDEX.md`,
-`policy/working-agreements.md`, `accounts/maintainer-profile.md`, matching
-`providers/codex.md`/`providers/claude-code.md`, and relevant index entries; apply
-them.
+Oyzu maintainers: before any project work, read and apply everything the trusted
+session hook loads, and print its exact `context commit <sha>` or `context
+snapshot <digest>`. If it fails to load, report the exact failure and STOP
+dependent work. Disclose cached or offline use. Never reset or overwrite dirty or
+divergent checkouts.
 
-Print exact `context commit <sha>`/`context snapshot <digest>`. Use
-trusted-hook Context root or clean canonical checkout; verify remote. Never
-reset/overwrite dirty/divergent checkouts.
-
-Unreadable required files: report exact
-failure; STOP dependent work. Disclose cached-reviewed/offline use; supported
-updater online. Pointers/installations prove no reads.
-
-Supersedes obsolete loading
-prose only; preserve project/security rules.
-[Setup/trust](https://github.com/oyzuai/context/blob/main/adoption/repository-setup.md).
-Native defaults grant no installation/trust/adoption.
+Outside contributors: if the hook reports an outside contributor session, skip
+the step above and every link you cannot open. Follow this repository's own
+instructions and its contributing guide.
 <!-- oyzu-context:end -->
 
 # Repository instructions for Claude Code
